@@ -1,0 +1,70 @@
+import io
+import json
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+from end_to_end import reason, references, report
+from mvp import ROOT, answer, catalog
+
+
+def response(content):
+    return {"choices": [{"message": {"content": content}, "finish_reason": "stop"}]}
+
+
+class MVPTests(unittest.TestCase):
+    def setUp(self):
+        self.question = "Почему пользователь не завершил заказ?"
+
+    def test_published_replay(self):
+        records = [json.loads(line) for line in (ROOT / "replay.jsonl").read_text().splitlines()]
+        with patch("mvp.request", side_effect=AssertionError("Запрещена сеть")):
+            for ref, row in zip(references(), records, strict=True):
+                result = answer(ref["source"], ref["question"])
+                self.assertEqual(result, row["actual"])
+                self.assertEqual(result["mode"], "replay")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            report(ROOT / "replay.jsonl")
+        self.assertEqual(buf.getvalue(), (ROOT / "REPLAY.md").read_text())
+
+    def test_no_labels(self):
+        def fake(model, messages):
+            payload = json.loads(messages[1]["content"])
+            self.assertEqual(set(payload), {"question", "fragments"})
+            self.assertEqual(payload["question"], self.question)
+            return response('{"id":4}')
+        r = answer("delivery", self.question, fake)
+        self.assertEqual(r["status"], "quote")
+        self.assertEqual(r["result"], references()[0]["expected"]["result"])
+        self.assertNotIn("gold", json.dumps(catalog()))
+
+    def test_manual_not_absence(self):
+        for raw in ('{"id":1}', '{"id":999}', '{"id":2}', '{"id":true}', '{}', '...'):
+            r = answer("delivery", self.question, lambda *_: response(raw))
+            self.assertEqual(r["status"], "review")
+            self.assertEqual(r["evidence"], [])
+        r = answer("delivery", self.question, lambda *_: response('{"id":null}'))
+        self.assertEqual(r["status"], "missing")
+        self.assertNotEqual(reason(references()[0]["expected"], r), "Да")
+
+    def test_invalid_input_never_sent(self):
+        for source,q in (("delivery"," "), ("../runs", "x"), ("delivery","а"*241),
+                         ("cases","x"), ("delivery",None)):
+            with self.assertRaises(ValueError):
+                answer(source,q,lambda *_: self.fail("Обращение к API"))
+
+    def test_timeout(self):
+        def fail(*args):
+            raise TimeoutError
+        r = answer("delivery", self.question, fail)
+        self.assertEqual(r["status"], "review")
+        self.assertEqual(r["result"], "Проверить вручную")
+
+    def test_wrong_text_or_role_never_counted(self):
+        expected = references()[0]["expected"]
+        result = answer("delivery", self.question)
+        self.assertEqual(reason(expected, result), "Да")
+        self.assertNotEqual(reason(expected, dict(result, result="Р4. Другая фраза")), "Да")
+        result["evidence"][0]["role"] = "Интервьюер"
+        self.assertNotEqual(reason(expected, result), "Да")

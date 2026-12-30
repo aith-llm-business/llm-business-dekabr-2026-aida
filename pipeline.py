@@ -28,12 +28,11 @@ def select(text, candidates):
     return n
 
 
-def run(case, model, send):
+def suggest(source, question, model, send):
     start = perf_counter()
-    source = read_json(DATA / (case["source"] + ".json"))
-    context = build_context(source, case["question"], method="hybrid", k=2)
+    context = build_context(source, question, method="hybrid", k=2)
     candidates = returned_ids(context, source)
-    row = dict(case=case["id"], model=model, calls=1, candidates=candidates,
+    row = dict(model=model, calls=1, candidates=candidates,
                status="error", selected=None, error=None)
     reply = {}
     result = "Проверить вручную"
@@ -57,6 +56,14 @@ def run(case, model, send):
     except (KeyError, IndexError, TypeError, ValueError):
         row["error"] = "format"
     row["seconds"] = round(perf_counter() - start, 6)
+    return result, row, reply
+
+
+def run(case, model, send):
+    source = read_json(DATA / (case["source"] + ".json"))
+    result, row, reply = suggest(source, case["question"], model, send)
+    row["case"] = case["id"]
+    n = row["selected"]
     check_case(case, source)
     if row["status"] == "valid":
         actual = [] if n is None else [n]
