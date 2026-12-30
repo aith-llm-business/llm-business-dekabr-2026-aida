@@ -8,6 +8,7 @@ from pathlib import Path
 from measure import OSS, request
 from pipeline import DATA, read_json, suggest
 
+QWEN = "qwen/qwen4-35b-a3b"
 ROOT = Path(__file__).parent
 NAMES = dict(delivery="Интервалы доставки", pickup="Самовывоз", payment="Оплата",
              coupon="Промокод", invoice="Счёт для компании", account="Вход в аккаунт",
@@ -20,9 +21,19 @@ def catalog():
             for key, name in NAMES.items()}
 
 
-def replay():
+def replay(model):
     """Воспроизвести только выбор LLM из прежнего журнала, не читая эталонов."""
     selections = {}
+    if model == QWEN:
+        for line in (ROOT / "live.jsonl").read_text().splitlines():
+            item = json.loads(line)
+            actual = item["actual"]
+            if actual["model"] != QWEN or actual["mode"] != "live":
+                raise ValueError("Неверный журнал")
+            ids = [t["id"] for t in actual["evidence"]]
+            selections[item["id"]] = dict(selected=ids[0] if ids else None,
+                candidates=actual["candidates"], error=actual["error"])
+        return selections
     for line in (ROOT / "runs.jsonl").read_text().splitlines():
         row = json.loads(line)
         if row["model"] == OSS:
@@ -30,7 +41,7 @@ def replay():
     return selections
 
 
-def answer(key, question, send=None):
+def answer(key, question, send=None, model=OSS):
     if not isinstance(key, str) or key not in NAMES:
         raise ValueError("Выберите учебное интервью.")
     if not isinstance(question, str) or not 1 <= len(question.strip()) <= 240:
@@ -42,7 +53,7 @@ def answer(key, question, send=None):
         questions = read_json(DATA / "questions.json")[key]
         if question not in questions:
             raise ValueError("В режиме повтора выберите вопрос из списка.")
-        saved = replay()[questions[question]]
+        saved = replay(model)[questions[question]]
 
         def send(model, messages):
             ids = [f["respondent"]["id"] for f in json.loads(messages[1]["content"])["fragments"]]
@@ -51,12 +62,19 @@ def answer(key, question, send=None):
             content = json.dumps({"id": saved["selected"]})
             return dict(choices=[dict(message=dict(content=content), finish_reason="stop")])
 
-    result, row, reply = suggest(source, question, OSS, send)
+    result, row, reply = suggest(source, question, model, send)
     n = row["selected"]
     evidence = [t for t in source["turns"] if t["id"] == n and t["role"] == "Респондент"]
     status = "review" if row["error"] else "quote" if evidence else "missing"
-    return dict(status=status, evidence=evidence, result=result, mode=mode,
-                candidates=row["candidates"], error=row["error"], model=OSS)
+    output = dict(status=status, evidence=evidence, result=result, mode=mode,
+                candidates=row["candidates"], error=row["error"], model=model)
+    if mode == "live" and model == QWEN:
+        usage = reply.get("usage") or {}
+        inp, out = usage.get("prompt_tokens"), usage.get("completion_tokens")
+        cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+        output.update(input=inp, output=out, cached=cached, returned_model=reply.get("model"),
+                      rub_upper=(10*inp + 60*out)/1e6 if type(inp) == type(out) == int else None)
+    return output
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -78,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.partition("?")[0]
         if path == "/api/catalog":
-            return self.respond(dict(interviews=catalog(), live=bool(self.server.send_model)))
+            return self.respond(dict(interviews=catalog(), model=self.server.model, live=bool(self.server.send_model)))
         files = {"/": ("index.html", "text/html"), "/ui.js": ("ui.js", "text/javascript"),
                  "/ui.css": ("ui.css", "text/css")}
         if path not in files:
@@ -101,14 +119,15 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return self.respond(dict(error="Проверьте формат запроса."), 400)
         try:
-            result = answer(data["source"], data["question"], self.server.send_model)
+            result = answer(data["source"], data["question"], self.server.send_model, self.server.model)
         except ValueError as exc:
             return self.respond(dict(error=str(exc)), 400)
         self.respond(result)
 
 
-def server(port, send=None):
+def server(port, send=None, model=OSS):
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.model = model
     httpd.send_model = send
     return httpd
 
@@ -117,13 +136,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8040)
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--qwen-replay", action="store_true")
     args = parser.parse_args()
+    if args.live and args.qwen_replay:
+        parser.error("Выберите один режим")
     send = None
     if args.live:
         token = os.environ.get("PROXYAPI_KEY")
         if not token:
             parser.error("Нужна переменная PROXYAPI_KEY")
         send = lambda model, msgs: request(model, msgs, token)
-    with server(args.port, send) as app:
+    with server(args.port, send, QWEN if args.live or args.qwen_replay else OSS) as app:
         print(f"http://127.0.0.1:{app.server_port}/", flush=True)
         app.serve_forever()

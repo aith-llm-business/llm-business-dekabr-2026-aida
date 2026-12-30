@@ -70,7 +70,7 @@ el('copy').onclick = async () => {
 };
 fetch('/api/catalog').then(r=>r.json()).then(data=>{
   catalog = data;
-  el('mode').textContent = data.live ? 'ProxyAPI · gpt-oss-20b' : 'Повтор сохранённого выбора LLM';
+  el('mode').textContent = (data.live ? 'ProxyAPI · ' : 'Повтор · ') + data.model;
   el('question').readOnly = !data.live;
   el('hint').textContent = data.live ? 'Можно изменить вопрос. Только вымышленные сведения. Вопрос и фрагменты уйдут в ProxyAPI.' :
     'Доступны вопросы из набора. Повтор использует сохранённый выбор модели без нового вызова.';

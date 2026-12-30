@@ -68,3 +68,31 @@ class MVPTests(unittest.TestCase):
         self.assertNotEqual(reason(expected, dict(result, result="Р4. Другая фраза")), "Да")
         result["evidence"][0]["role"] = "Интервьюер"
         self.assertNotEqual(reason(expected, result), "Да")
+
+    def test_qwen_replay_matches_live(self):
+        from mvp import QWEN
+        rows = list(map(json.loads, (ROOT / "live.jsonl").read_text().splitlines()))
+        with patch("mvp.request", side_effect=AssertionError("Запрещена сеть")):
+            for ref, row in zip(references(), rows, strict=True):
+                actual = row["actual"]
+                self.assertEqual(actual["returned_model"], QWEN)
+                self.assertEqual(actual["mode"], "live")
+                replay = answer(ref["source"], ref["question"], model=QWEN)
+                self.assertEqual(replay["mode"], "replay")
+                for field in ("status", "result", "evidence", "model", "error", "candidates"):
+                    self.assertEqual(replay[field], actual[field])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            report(ROOT / "live.jsonl")
+        self.assertEqual(buf.getvalue(), (ROOT / "LIVE.md").read_text())
+
+    def test_qwen_upper_cost(self):
+        from mvp import QWEN
+        def fake(model, messages):
+            self.assertEqual(model, QWEN)
+            return dict(response('{"id":4}'), model=model,
+                        usage=dict(prompt_tokens=200, completion_tokens=10,
+                                   prompt_tokens_details=dict(cached_tokens=100)))
+        result = answer("delivery", self.question, fake, model=QWEN)
+        self.assertEqual(result["rub_upper"], 0.0026)
+        self.assertEqual(result["cached"], 100)
