@@ -96,3 +96,38 @@ class MVPTests(unittest.TestCase):
         result = answer("delivery", self.question, fake, model=QWEN)
         self.assertEqual(result["rub_upper"], 0.0026)
         self.assertEqual(result["cached"], 100)
+
+    def test_multi_order_and_validation(self):
+        from mvp import QWEN
+        def ask(raw):
+            return answer("pickup", "Сколько стоила доставка?", lambda *_: response(raw), QWEN, True)
+        result = ask('{"ids":[8,6]}')
+        self.assertEqual([x["id"] for x in result["evidence"]], [6, 8])
+        self.assertEqual(result["result"], next(c for c in references() if c["id"]=="P3")["expected"]["result"])
+        self.assertEqual(ask('{"ids":[]}')["status"], "missing")
+        self.assertEqual(ask('{"ids":[8]}')["status"], "quote")
+        for raw in ('{"ids":[8,8]}', '{"ids":[6,7]}', '{"ids":[6,999]}', '{"ids":[true]}',
+                    '{"ids":[],"ids":[6]}', '{"ids":null}', '{"id":6}', '{"ids":[6,"8"]}'):
+            r = ask(raw)
+            self.assertEqual(r["status"], "review")
+            self.assertEqual(r["evidence"], [])
+
+    def test_multi_journal_and_baseline(self):
+        from mvp import QWEN
+        def rows(name):
+            return map(json.loads, (ROOT / name).read_text().splitlines())
+        for ref, old, new in zip(references(), rows("live.jsonl"), rows("multi.jsonl"), strict=True):
+            actual = new["actual"]
+            for field in ("id", "source", "question"):
+                self.assertEqual(ref[field], new[field])
+                self.assertEqual(old[field], new[field])
+            self.assertEqual(actual["candidates"], old["actual"]["candidates"])
+            self.assertEqual(actual["returned_model"], QWEN)
+            self.assertEqual(actual["mode"], "live")
+            replay = answer(ref["source"], ref["question"], model=QWEN, multi=True)
+            for field in ("status", "result", "evidence", "model", "error", "candidates", "variant"):
+                self.assertEqual(replay[field], actual[field])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            report(ROOT / "multi.jsonl")
+        self.assertEqual(buf.getvalue(), (ROOT / "MULTI.md").read_text())
