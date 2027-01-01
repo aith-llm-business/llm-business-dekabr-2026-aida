@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>АИДА · Поиск ответа в интервью</title>
+<link rel="stylesheet" href="/ui.css">
+<header><div class="brand"><strong>АИДА</strong> <span>Лаборатория интервью</span></div><div id="mode">Загрузка…</div></header>
+<main>
+<h1>Найти ответ в интервью</h1>
+<p>Выберите учебный диалог и задайте один вопрос. Сверьте найденные цитаты с оригиналом перед переносом в таблицу.</p>
+<div class="columns">
+<section><form id="query">
+<div id="variants" hidden>
+<label for="variant">Режим сравнения</label>
+<select id="variant">
+<option value="multi">До двух цитат · новая версия</option>
+<option value="single">Одна цитата · бейзлайн</option>
+</select>
+</div>
+<label for="source">Интервью</label><select id="source"></select>
+<label for="examples">Вопрос из набора</label><select id="examples"></select>
+<label for="question">Исследовательский вопрос</label>
+<textarea id="question" maxlength="240" rows="3" required></textarea>
+<small id="hint"></small>
+<button id="ask" disabled>Найти ответ</button>
+</form>
+<article aria-live="polite">
+<h2 id="status">Подсказка для продакта</h2>
+<div id="result">Здесь появится результат поиска.</div>
+<button id="copy" hidden>Скопировать с номером</button>
+<p id="note">Решение о записи в таблицу принимаете вы.</p>
+</article></section>
+<section class="original"><h2>Исходный диалог</h2><small id="count"></small><div id="turns"></div></section>
+</div></main>
+<script src="/ui.js"></script></html>
