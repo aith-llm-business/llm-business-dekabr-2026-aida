@@ -31,3 +31,21 @@ article{margin-top:16px;border-top:4px solid #207868}
 .chosen{border-color:#126557;background:#def6ec}
 .chosen small{color:#126557}
 @media(max-width:780px){.columns{display:block}.original{margin-top:16px}header{gap:10px}main{margin-top:24px}form,article,.original{padding:17px}}
+nav{margin:18px 0 0}
+nav a{display:inline-block;margin:0 24px 8px 0;color:#126557;font-weight:650;text-underline-offset:4px}
+dl{display:grid;grid-template-columns:30% 1fr;gap:8px 16px;margin-bottom:0}
+dt{color:#52657e}dd{margin:0;overflow-wrap:anywhere}
+@media(min-width:781px){.original{position:sticky;top:15px}}
+.defense main{margin:18px auto 28px}
+.defense main>p{margin:8px 0}
+.defense nav{position:sticky;top:0;z-index:2;background:#f4f6fb;padding:8px 0 0;margin-top:8px}
+.defense .columns{margin-top:8px}
+.defense #question,.defense label[for=question],.defense #hint{display:none}
+.defense form,.defense article,.defense .original{padding:16px 20px}
+.defense select{margin-bottom:10px}
+.defense button{margin-top:6px}
+.defense .turn{padding:8px 12px}
+.defense .original{top:52px}
+.defense dl{margin:6px 0;gap:4px 12px}
+.defense #trace{scroll-margin-bottom:15px}
+@media(max-width:780px){.defense nav{position:static}.defense dl{grid-template-columns:1fr}}

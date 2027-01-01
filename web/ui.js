@@ -2,6 +2,8 @@ const el = id => document.getElementById(id);
 let catalog, revision = 0;
 const reset = () => {
   revision++;
+  el('trace').hidden = true;
+  el('events').replaceChildren();
   el('copy').hidden = true;
   el('ask').disabled = !el('question').value.trim();
   el('status').textContent = 'Подсказка для продакта';
@@ -60,6 +62,7 @@ el('query').onsubmit = async event => {
       el('note').textContent = data.error ? 'Не удалось проверить ответ модели. Перечитайте диалог.' :
         'Поиск мог пропустить ответ. Проверьте весь диалог перед отметкой в таблице.';
     }
+    if (data.trace) showTrace(data);
   } catch {
     if (revision === current) el('result').textContent = 'Проверить вручную. Не удалось получить результат.';
   } finally {
@@ -75,6 +78,10 @@ el('copy').onclick = async () => {
 fetch('/api/catalog').then(r=>r.json()).then(data=>{
   catalog = data;
   el('variants').hidden = !data.multi || data.live;
+  document.body.classList.toggle('defense', !el('variants').hidden);
+  el('examplesBar').hidden = el('variants').hidden;
+  const variant = new URLSearchParams(location.search).get('variant');
+  if (['single','fault'].includes(variant)) el('variant').value = variant;
   el('mode').textContent = (data.live ? 'ProxyAPI · ' : 'Повтор · ') + data.model;
   el('question').readOnly = !data.live;
   el('hint').textContent = data.live ? 'Можно изменить вопрос. Только вымышленные сведения. Вопрос и фрагменты уйдут в ProxyAPI.' :
@@ -93,3 +100,27 @@ fetch('/api/catalog').then(r=>r.json()).then(data=>{
   }
   loadInterview();
 }).catch(()=>{el('mode').textContent='Не удалось загрузить интервью. Обновите страницу.'});
+
+function showTrace(data) {
+  const {case:code, check, journal, historical:h, reported_ids:ids} = data.trace;
+  const list = a => a.length ? a.map(id => 'Р' + id).join(', ') : 'пусто';
+  el('traceTitle').textContent = 'Журнал вызова · ' + code;
+  const event = (name, value) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = name;
+    dd.textContent = value;
+    el('events').append(dt,dd);
+  };
+  event('Поиск', 'BM25 и триграммы · ' + list(data.candidates));
+  event(h ? 'Источник' : 'Подмена', h ? journal + ' · ' + data.model : 'Тест без модели');
+  if (h) {
+    event('Прошлый вызов', h.input + ' вх. / ' + h.output + ' вых. токенов');
+    event('Замер', h.seconds.toFixed(3).replace('.',',') + ' с · до ' + h.rub.toFixed(5).replace('.',',') + ' ₽');
+  }
+  event('Выбор', ids === null ? 'Нет валидного ответа' : list(ids));
+  event('Проверка',check);
+  event('Действие', data.status === 'quote' ? 'Проверить и скопировать' : 'Сверить вручную. Копирование отключено.');
+  event('Сейчас', '0 запросов к API · 0 ₽');
+  el('trace').hidden = false;
+  el('trace').scrollIntoView({block:'end'});
+}

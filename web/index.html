@@ -8,6 +8,11 @@
 <main>
 <h1>Найти ответ в интервью</h1>
 <p>Выберите учебный диалог и задайте один вопрос. Сверьте найденные цитаты с оригиналом перед переносом в таблицу.</p>
+<nav id="examplesBar" hidden>
+<a href="/?case=C3">Скидка</a><a href="/?case=C3&amp;variant=fault">Неверная ссылка</a>
+<a href="/?case=P3&amp;variant=single">Сбой модели</a><a href="/?case=A5">Пропуск поиска</a>
+<a href="/?case=D2">Нет ответа</a>
+</nav>
 <div class="columns">
 <section><form id="query">
 <div id="variants" hidden>
@@ -15,6 +20,7 @@
 <select id="variant">
 <option value="multi">До двух цитат · новая версия</option>
 <option value="single">Одна цитата · бейзлайн</option>
+<option value="fault">Тест защиты · подставить Р999</option>
 </select>
 </div>
 <label for="source">Интервью</label><select id="source"></select>
@@ -29,7 +35,8 @@
 <div id="result">Здесь появится результат поиска.</div>
 <button id="copy" hidden>Скопировать с номером</button>
 <p id="note">Решение о записи в таблицу принимаете вы.</p>
-</article></section>
+</article>
+<article id="trace" hidden><h2 id="traceTitle"></h2><dl id="events"></dl></article></section>
 <section class="original"><h2>Исходный диалог</h2><small id="count"></small><div id="turns"></div></section>
 </div></main>
 <script src="/ui.js"></script></html>

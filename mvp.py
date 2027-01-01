@@ -21,12 +21,16 @@ def catalog():
             for key, name in NAMES.items()}
 
 
+def history(multi):
+    path = ROOT / ("multi.jsonl" if multi else "live.jsonl")
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
 def replay(model, multi=False):
     """Воспроизвести только выбор LLM из прежнего журнала, не читая эталонов."""
     selections = {}
     if model == QWEN:
-        for line in (ROOT / ("multi.jsonl" if multi else "live.jsonl")).read_text().splitlines():
-            item = json.loads(line)
+        for item in history(multi):
             actual = item["actual"]
             if actual["model"] != QWEN or actual["mode"] != "live":
                 raise ValueError("Неверный журнал")
@@ -80,6 +84,43 @@ def answer(key, question, send=None, model=OSS, multi=False):
     return output
 
 
+def demonstrate(key, question, multi=True, fault=False):
+    """Доступ только к зафиксированным входам. Эталонов и сетевого клиента здесь нет."""
+    item = next((r for r in history(multi)
+                 if r["source"] == key and r["question"] == question), None)
+    if not item:
+        raise ValueError("Выберите пример из каталога.")
+    a = item["actual"]
+    if fault:
+        def inject(model, messages):
+            ids = [f["respondent"]["id"] for f in json.loads(messages[1]["content"])["fragments"]]
+            choice = {"ids": ids[:1] + [999]} if multi else {"id": 999}
+            return {"choices": [{"message": {"content": json.dumps(choice)}, "finish_reason": "stop"}]}
+        out = answer(key, question, inject, QWEN, multi)
+        out["mode"] = "test"
+    else:
+        out = answer(key, question, model=QWEN, multi=multi)
+    ids = [t["id"] for t in out["evidence"]]
+    match = out["candidates"] == a["candidates"]
+    if fault:
+        check = "Тест. Р999 вне списка кандидатов. Весь ответ отклонён."
+    elif not match:
+        check = "Изменились кандидаты. Повтор остановлен."
+    elif a["error"]:
+        check = "В журнале ошибка " + a["error"] + ". Ответ не прошёл проверку."
+    elif ids:
+        check = "Номера допустимы, автор каждой цитаты — респондент."
+    else:
+        check = "Выбор пуст. Нужно проверить интервью."
+    out["trace"] = dict(case=item["id"], check=check, candidates_match=match,
+                        journal=None if fault else ("multi.jsonl" if multi else "live.jsonl"),
+                        historical=None if fault else dict(seconds=item["seconds"], input=a["input"],
+                            output=a["output"], rub=a["rub_upper"], error=a["error"]),
+                        reported_ids=(out["candidates"][:1] if multi else []) + [999]
+                            if fault else (None if out["error"] else ids))
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -118,17 +159,22 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             data = json.loads(self.rfile.read(length))
             multi = self.server.multi
+            fault = False
             if multi and not self.server.send_model and isinstance(data, dict):
                 variant = data.pop("variant", "multi")
-                if variant not in ("single", "multi"):
+                if variant not in ("single", "multi", "fault"):
                     raise ValueError
-                multi = variant == "multi"
+                fault = variant == "fault"
+                multi = variant != "single"
             if not isinstance(data, dict) or set(data) != {"source", "question"}:
                 raise ValueError
         except (ValueError, RecursionError):
             return self.respond(dict(error="Проверьте формат запроса."), 400)
         try:
-            result = answer(data["source"], data["question"], self.server.send_model, self.server.model, multi)
+            if self.server.multi and self.server.model == QWEN and not self.server.send_model:
+                result = demonstrate(data["source"], data["question"], multi, fault)
+            else:
+                result = answer(data["source"], data["question"], self.server.send_model, self.server.model, multi)
         except ValueError as exc:
             return self.respond(dict(error=str(exc)), 400)
         self.respond(result)
